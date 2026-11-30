@@ -172,16 +172,18 @@ exercises with sets, per-set reps, rest and a short cue (≤80), and coach notes
 The agent has:
 - `output_type=WorkoutPlanDraft` and instructions that treat every user field as
   data (prompt-injection defence);
-- two optional tools the model may call: a deps tool,
-  `exercises_for_equipment` (example moves for the user's gear), and a plain
-  tool, `estimate_minutes`. Instructions tell the model to answer directly, so
-  a plan normally takes **one request**;
-- an output validator that sends `ModelRetry` when an exercise needs equipment
-  the user did not list (e.g. "Barbell deadlift" with only dumbbells) or reps
-  are not numbers, and repairs a reps list of the wrong length and a session
-  longer than the user's minutes (it drops sets, then exercises) itself
-  instead of spending another request;
-- `UsageLimits(request_limit=4, tool_calls_limit=15, total_tokens_limit=12_000)`,
+- coaching rules in the instructions (movement patterns, sets/reps/rest by goal
+  and level, order, timed moves, injury notes, progression), plus a dynamic
+  instruction listing the catalog exercises for the user's equipment (without
+  jumps when the notes mention pain). No tools, so a plan takes **one
+  request**;
+- an output validator that repairs what it can instead of spending another
+  request: it drops an exercise that needs equipment the user did not list
+  (e.g. "Barbell deadlift" with only dumbbells), has non-numeric reps, or is
+  high-impact for a user in pain, fits each reps list to its sets, and trims a
+  session longer than the user's minutes (sets, then exercises). It only sends
+  `ModelRetry` when fewer than 3 good exercises would remain;
+- `UsageLimits(request_limit=3, total_tokens_limit=12_000)`,
   `max_tokens=1500` for the answer, an 8 s timeout per model call and a 25 s
   budget for the whole chain before the offline coach answers.
 
@@ -193,7 +195,7 @@ The app never needs to spend money on AI:
    enable billing on that Google project, so it can never charge you.
 2. Create `.env` in the repository root (it is git-ignored):
    ```bash
-   AI_MODEL=google:gemini-3.5-flash-lite,google:gemini-3.5-flash
+   AI_MODEL=google:gemini-3.5-flash-lite,google:gemini-3.1-flash-lite,google:gemini-3.1-flash-lite-preview
    GOOGLE_API_KEY=your-key
    ```
 3. Restart: `docker compose up --build --wait`, or restart the ai-service.
@@ -201,13 +203,17 @@ The app never needs to spend money on AI:
 How it stays within the free tier and never "runs out":
 - **A small request, usually one call.** Only goal, level, workouts per week
   and the optional fields you fill in are sent, as compact JSON. Measured with
-  Gemini 3.5 Flash-Lite: about 900–2,000 tokens and 1–2 requests per plan
-  (it was about 4,000 tokens and 3 requests before). Gemini's hidden
-  "thinking" is kept at `thinking_level="low"`.
-- **Several free models, failing fast.** `AI_MODEL` lists models in order
-  (Flash-Lite, then Flash). Each call gets 8 s. A "high demand" (503) answer
-  gets one quick retry after 0.75 s; a timeout, quota (429) or invalid answer
-  moves straight to the next model. A bad or missing key stops the chain.
+  Gemini Flash-Lite: one request per plan. Gemini's hidden "thinking" is kept
+  at `thinking_level="low"`.
+- **Several free models, failing fast.** `AI_MODEL` lists models in order.
+  Use the Flash-Lite models: each has its own free quota and answers in
+  1.5–4 s, while the bigger Flash models are usually overloaded (503) or hang
+  on the free tier. Each call gets 8 s. A "high demand" (503) answer gets one
+  quick retry after 0.75 s; a timeout, quota (429) or invalid answer moves
+  straight to the next model. A bad or missing key stops the chain.
+- **Rate-limited models rest.** A model that answered 429 goes to the back of
+  the line for 60 s (30 s after a timeout or a 503), so the following requests
+  go straight to a model that can answer instead of waiting on it again.
 - **Offline fallback.** If the daily or per-minute free quota is used up (429),
   the key is missing or wrong, every model is busy or slow, or it keeps
   returning invalid plans, the ai-service answers with the offline rule-based
@@ -216,7 +222,7 @@ How it stays within the free tier and never "runs out":
   `offline`. The ai-service log prints `plan ok: model=… requests=… tokens=…`
   on success and, on failure, which model failed and how, e.g.
   `gemini-3.5-flash-lite busy (503); retrying in 0.75s`,
-  `gemini-3.5-flash failed: timeout; trying the next model` and
+  `gemini-3.5-flash-lite failed: 429; trying the next model` and
   `plan used the offline coach: all models failed: … 503; … timeout`.
 - **Friendly notice.** When the backup coach wrote the plan, the backend
   returns `plan_source: "offline"` and the Create page says so ("The AI

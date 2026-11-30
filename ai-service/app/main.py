@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import time
 
 from fastapi import FastAPI, HTTPException, Response, status
 from pydantic_ai.exceptions import (
@@ -33,12 +34,18 @@ if not logger.handlers:  # show INFO lines ("plan ok: …") next to uvicorn's lo
     logger.addHandler(_handler)
     logger.setLevel(logging.INFO)
     logger.propagate = False
-# Worst case with two models: each gets a fast 503 + one retry + an 8 s
-# timeout (about 9.5 s), so about 19 s; the offline coach then answers in
-# milliseconds. The backend waits up to 30 s per attempt.
+# The whole chain gets 25 s; the offline coach then answers in milliseconds.
+# The backend waits up to 30 s per attempt.
 RUN_TIMEOUT_SECONDS = 25
 # One quick retry when a model answers "busy" (503), then the next model.
 BUSY_RETRY_DELAY_SECONDS = 0.75
+# Free tiers limit requests per minute. A model that answered 429 is moved to
+# the back of the line for a minute, and one that timed out or stayed busy for
+# 30 s, so the next requests go straight to a model that can answer. Resting
+# models are still tried last, never skipped.
+QUOTA_COOLDOWN_SECONDS = 60
+BUSY_COOLDOWN_SECONDS = 30
+_resting_until: dict[str, float] = {}
 # When every real model failed, answer with the offline coach instead.
 FALLBACK = os.getenv("AI_FALLBACK", "baseline") != "off"
 
@@ -113,6 +120,21 @@ async def _run_once(body: PlanRequest, model: str | None):
     )
 
 
+def _in_order(names: list[str]) -> list[str]:
+    """Models ready to answer first (in AI_MODEL order), then resting ones."""
+    now = time.monotonic()
+    ready = [name for name in names if _resting_until.get(name, 0) <= now]
+    resting = sorted(
+        (name for name in names if name not in ready), key=_resting_until.__getitem__
+    )
+    return ready + resting
+
+
+def _rest(name: str, kind: str) -> None:
+    seconds = QUOTA_COOLDOWN_SECONDS if kind == "429" else BUSY_COOLDOWN_SECONDS
+    _resting_until[name] = time.monotonic() + seconds
+
+
 async def _run_chain(body: PlanRequest):
     """Try each model in AI_MODEL in order, failing fast.
 
@@ -124,12 +146,14 @@ async def _run_chain(body: PlanRequest):
     if not names:  # offline coach
         return await _run_once(body, None)
     errors: list[BaseException] = []
-    for name in names:
+    for name in _in_order(names):
         short = name.split(":", 1)[-1]
         for attempt in (1, 2):
             try:
                 async with asyncio.timeout(PER_MODEL_TIMEOUT_SECONDS + 2):
-                    return await _run_once(body, name)
+                    result = await _run_once(body, name)
+                _resting_until.pop(name, None)
+                return result
             except (
                 ModelAPIError,
                 TimeoutError,
@@ -148,6 +172,8 @@ async def _run_chain(body: PlanRequest):
                     )
                     await asyncio.sleep(BUSY_RETRY_DELAY_SECONDS)
                     continue
+                if kind in {"429", "503", "timeout"}:
+                    _rest(name, kind)
                 logger.warning("%s failed: %s; trying the next model", short, kind)
                 break
     raise AllModelsFailed(errors)
