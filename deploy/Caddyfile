@@ -1,0 +1,8 @@
+# Caddy gets and renews a Let's Encrypt certificate for APP_DOMAIN by itself.
+# APP_DOMAIN=localhost serves https://localhost with a local certificate (for
+# trying the production setup on your own PC).
+{$APP_DOMAIN} {
+	encode gzip
+	# Streamlit's websocket is forwarded automatically.
+	reverse_proxy frontend:8501
+}

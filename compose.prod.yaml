@@ -1,0 +1,37 @@
+# Production override for a public server. Use it together with compose.yaml:
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+# Only Caddy is public (ports 80/443, automatic HTTPS for APP_DOMAIN). The
+# frontend, backend and ai-service are reachable only inside Docker's network.
+
+services:
+  ai-service:
+    restart: unless-stopped
+
+  backend:
+    restart: unless-stopped
+    ports: !reset []
+
+  frontend:
+    restart: unless-stopped
+    ports: !reset []
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN in .env, e.g. myfitness.duckdns.org}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # the HTTPS certificate; keep it across restarts
+      - caddy-config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -139,6 +139,57 @@ cd frontend   && uv run streamlit run streamlit_app.py   # :8501
 There is no seed data: every plan belongs to an account, so a fresh database
 starts empty and you create an account on the sign-in screen.
 
+### Deploy to a free cloud VM
+
+One small Linux server runs the same three containers plus
+[Caddy](https://caddyserver.com), which is the only public service: it serves
+the frontend over HTTPS with a free, automatically renewed Let's Encrypt
+certificate. The backend and the AI service are not reachable from outside.
+[compose.prod.yaml](compose.prod.yaml) adds this on top of `compose.yaml`.
+
+1. **Server.** Google Cloud → Compute Engine → create an instance:
+   `e2-micro`, region `us-central1`, `us-east1` or `us-west1` (always free),
+   Ubuntu 24.04, 30 GB *standard* persistent disk, and tick *Allow HTTP* and
+   *Allow HTTPS traffic*. Note its external IP. An Oracle Cloud free VM works
+   the same way.
+2. **Free domain.** Sign in at <https://www.duckdns.org>, add a subdomain
+   (e.g. `myfitness`), and set its IP to the server's external IP.
+3. **Code.** SSH into the server (the *SSH* button in the console) and clone
+   the repo: `git clone https://github.com/EASS-PART-A-2026-X/fitness-planner.git`.
+   For a private repo, first run `gh auth login` or add a deploy key.
+4. **Docker and swap.** `cd fitness-planner && bash deploy/server-setup.sh`,
+   then log out and back in.
+5. **Secrets.** Create `.env` on the server (never commit it):
+   ```bash
+   APP_DOMAIN=myfitness.duckdns.org
+   AI_MODEL=google:gemini-3.5-flash-lite,google:gemini-3.1-flash-lite,google:gemini-3.1-flash-lite-preview
+   GOOGLE_API_KEY=your-key
+   AI_FALLBACK=baseline
+   ```
+6. **Start.** The first build takes a few minutes:
+   ```bash
+   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+   ```
+   Open `https://myfitness.duckdns.org`.
+
+Day to day, on the server:
+
+```bash
+alias dc='docker compose -f compose.yaml -f compose.prod.yaml'
+git pull && dc up -d --build                       # update to the latest code
+dc ps                                              # all four should be running
+dc logs -f --tail=100 ai-service                   # watch a service's log
+dc cp backend:/app/data/database.db ./backup.db    # back up accounts and plans
+```
+
+Notes:
+- Anyone with the link can register and use your Gemini free quota. When it
+  runs out, the offline coach answers, so the app keeps working.
+- If the server is stopped and started again, its external IP can change:
+  update it on DuckDNS.
+- To try the production setup on your own PC, set `APP_DOMAIN=localhost` and
+  open <https://localhost> (Caddy uses a local, self-signed certificate).
+
 ## Test
 
 ```bash
