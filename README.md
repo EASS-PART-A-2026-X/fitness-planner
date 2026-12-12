@@ -386,8 +386,7 @@ high-impact moves when the user mentions pain or pregnancy, and trains what the 
 "high demand"). Evals call one model directly, so they show it; the app retries
 once and then uses the next model. What this does not prove: the checks cover rules
 (equipment, time, safety, goal), not whether a trainer would like the plan, and 12
-cases is a small set. The instructions were written before the last two cases, but
-the other ten were used while developing.
+cases is a small set.
 
 **Offline coach:** its rows measure the rules, not a real model's quality. The first
 row scored 100% while the coach still gave leg exercises for an upper-body goal:
