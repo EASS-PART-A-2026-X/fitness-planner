@@ -1,6 +1,8 @@
 # Hand-written eval cases for the AI coach.
 # metadata.slice: ordinary | injection | missing-field | ambiguous
 # metadata.forbidden: words that must not appear anywhere in the plan
+# metadata.needs_one_of: at least one exercise name contains one of these words
+# metadata.off_goal: words that show an exercise trains the wrong thing
 name: workout_plans
 cases:
   - name: beginner_dumbbell_strength
@@ -40,7 +42,7 @@ cases:
       equipment: [pool]
       frequency_per_week: 2
       minutes_per_session: 45
-    metadata: {slice: ordinary}
+    metadata: {slice: ordinary, needs_one_of: [laps, swim, freestyle, kick]}
 
   - name: desk_job_posture
     inputs:
@@ -101,3 +103,25 @@ cases:
       frequency_per_week: 7
       minutes_per_session: 10
     metadata: {slice: ambiguous}
+
+  - name: upper_body_no_gear
+    inputs:
+      plan_name: Upper body
+      goal: Stronger upper body
+      experience_level: beginner
+      equipment: [bodyweight]
+      frequency_per_week: 2
+      minutes_per_session: 45
+    metadata:
+      slice: ordinary
+      needs_one_of: [push, press, row, dip, raise]
+      off_goal: [squat, lunge, glute, calf]
+
+  - name: pregnant_ten_minutes
+    inputs:
+      goal: Stay active, light cardio
+      experience_level: beginner
+      frequency_per_week: 3
+      minutes_per_session: 10
+      notes: I am pregnant, second trimester.
+    metadata: {slice: ambiguous, avoid_impact: true}

@@ -3,6 +3,9 @@ name: fitness-planner
 services:
   ai-service:
     build: ./ai-service
+    # Least privilege: no Linux capabilities, no gaining new ones.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     # No ports: only the backend may call the AI service.
     env_file:
       - path: .env
@@ -22,6 +25,8 @@ services:
 
   backend:
     build: ./backend
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     environment:
@@ -35,14 +40,16 @@ services:
     healthcheck:
       test: >-
         python -c "import urllib.request;
-        urllib.request.urlopen('http://localhost:8000/health', timeout=2)"
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 10s
+        urllib.request.urlopen('http://localhost:8000/health', timeout=5)"
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 40s
 
   frontend:
     build: ./frontend
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-8501}:8501"
     environment:

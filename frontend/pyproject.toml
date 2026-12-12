@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Streamlit frontend for the Fitness Planner API"
 requires-python = ">=3.14"
 dependencies = [
+    "altair>=5.0",
     "httpx>=0.28.1",
     "posthog>=8.2.3",
     "python-dotenv>=1.2.4",

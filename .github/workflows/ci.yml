@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+# Least privilege: this workflow only reads the repository.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # show every failing service, not just the first
+      matrix:
+        service: [ai-service, backend, frontend]
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      # Actions are pinned by full commit SHA (a tag can be moved; a SHA cannot).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.13.1"
+          enable-cache: true
+          working-directory: ${{ matrix.service }}
+      - run: uv sync --locked # fails if uv.lock is out of date
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      # The frontend integration test starts the real backend: install it first,
+      # so the download does not eat the test's start-up time.
+      - if: matrix.service == 'frontend'
+        run: uv sync --locked --project ../backend
+      - run: uv run pytest
+        env:
+          AI_MODEL: test # never call a real model in CI
+      - if: matrix.service == 'ai-service'
+        name: Offline evals
+        run: uv run python -m evals.run_evals
+        env:
+          EVAL_MODEL: test
+
+  compose:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A clean checkout must start with zero secrets (there is no .env here).
+      - run: docker compose config --quiet
+      - run: docker compose up --build --wait --wait-timeout 300
+      - name: Smoke test
+        run: bash scripts/smoke.sh
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v

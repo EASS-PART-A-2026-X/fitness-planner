@@ -649,8 +649,20 @@ def test_session_saves_actual_reps_and_starts_rest_timer(backend):
     assert at.button(key="session-7-timer-mode-skip-rest")
 
 
-def test_finish_workout_records_completion(backend):
+def test_finish_is_disabled_until_a_set_is_done(backend):
     set_workout_detail(backend, completed_sets=[])
+    at = start_app(backend, [WORKOUT])
+
+    at.button(key="open-workout-7").click().run()
+    at.button(key="start-workout").click().run()
+
+    assert at.button(key="finish-workout").disabled
+    assert any("at least one set" in item.value for item in at.caption)
+
+
+def test_finish_workout_records_completion(backend):
+    done = [{"exercise_index": 0, "set_index": 0, "actual_reps": 10}]
+    set_workout_detail(backend, completed_sets=done)
     complete = backend.post("/workouts/7/complete").mock(
         return_value=httpx.Response(201, json=PROGRESS | {"completed_this_week": 2})
     )
@@ -660,7 +672,7 @@ def test_finish_workout_records_completion(backend):
     at.button(key="start-workout").click().run()
     at.button(key="finish-workout").click().run()
 
-    assert json.loads(complete.calls[0].request.content) == {"completed_sets": []}
+    assert json.loads(complete.calls[0].request.content) == {"completed_sets": done}
     assert any("Workout complete!" in item.value for item in at.success)
     assert "fp-celebrate" in markdown_text(at)
 

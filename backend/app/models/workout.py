@@ -155,7 +155,8 @@ class WorkoutSessionPublic(SQLModel):
 class WorkoutCompletionCreate(SQLModel):
     model_config = ConfigDict(extra="forbid")
 
-    completed_sets: list[CompletedSet] = Field(max_length=10000)
+    # At least one set: an untouched session must not count towards the week.
+    completed_sets: list[CompletedSet] = Field(min_length=1, max_length=10000)
 
 
 class RecentWorkoutPublic(SQLModel):

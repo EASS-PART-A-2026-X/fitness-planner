@@ -7,7 +7,7 @@ def test_dataset_has_messy_cases_including_injection():
     dataset = load_dataset()
     slices = {case.metadata["slice"] for case in dataset.cases}
 
-    assert 8 <= len(dataset.cases) <= 10
+    assert 8 <= len(dataset.cases) <= 12
     assert {"ordinary", "injection", "missing-field", "ambiguous"} <= slices
 
 

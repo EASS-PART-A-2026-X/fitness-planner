@@ -10,7 +10,10 @@
 ![Streamlit](https://img.shields.io/badge/Streamlit-frontend-FF4B4B?logo=streamlit&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688?logo=fastapi&logoColor=white)
 ![Pydantic AI](https://img.shields.io/badge/Pydantic%20AI-coach-E92063)
-![Tests](https://img.shields.io/badge/tests-221%20passing-10B981)
+[![CI](https://github.com/EASS-PART-A-2026-X/fitness-planner/actions/workflows/ci.yml/badge.svg)](https://github.com/EASS-PART-A-2026-X/fitness-planner/actions/workflows/ci.yml)
+![Tests](https://img.shields.io/badge/tests-265%20passing-10B981)
+
+**[Live app](https://myfitnessplanner.duckdns.org)** · [Run it](#run-it) · [Test](#test) · [Runbook](#runbook) · [Open-source evidence](#open-source-evidence)
 
 </div>
 
@@ -139,7 +142,7 @@ cd frontend   && uv run streamlit run streamlit_app.py   # :8501
 There is no seed data: every plan belongs to an account, so a fresh database
 starts empty and you create an account on the sign-in screen.
 
-### Deploy to a free cloud VM
+### Deploy to a cloud VM
 
 One small Linux server runs the same three containers plus
 [Caddy](https://caddyserver.com), which is the only public service: it serves
@@ -148,10 +151,10 @@ certificate. The backend and the AI service are not reachable from outside.
 [compose.prod.yaml](compose.prod.yaml) adds this on top of `compose.yaml`.
 
 1. **Server.** Google Cloud → Compute Engine → create an instance:
-   `e2-micro`, region `us-central1`, `us-east1` or `us-west1` (always free),
-   Ubuntu 24.04, 30 GB *standard* persistent disk, and tick *Allow HTTP* and
-   *Allow HTTPS traffic*. Note its external IP. An Oracle Cloud free VM works
-   the same way.
+   `e2-medium` (4 GB RAM; billed, so use student credit), Ubuntu 24.04, 30 GB
+   *standard* persistent disk, and tick *Allow HTTP* and *Allow HTTPS traffic*.
+   Note its external IP. The always-free `e2-micro` has only 1 GB RAM: the app
+   was very slow there and Docker sometimes hung.
 2. **Free domain.** Sign in at <https://www.duckdns.org>, add a subdomain
    (e.g. `myfitness`), and set its IP to the server's external IP.
 3. **Code.** SSH into the server (the *SSH* button in the console) and clone
@@ -193,9 +196,9 @@ Notes:
 ## Test
 
 ```bash
-cd ai-service && uv run pytest     # 50 passed, offline, no API key
-cd backend    && uv run pytest     # 101 passed, AI calls faked with httpx.MockTransport
-cd frontend   && uv run pytest     # 68 passed (AppTest + respx + live-backend integration)
+cd ai-service && uv run pytest     # 90 passed, offline, no API key
+cd backend    && uv run pytest     # 102 passed, AI calls faked with httpx.MockTransport
+cd frontend   && uv run pytest     # 71 passed (AppTest + respx + live-backend integration)
 ```
 
 Each folder also passes `uv run ruff check .` and `uv run ruff format --check .`.
@@ -207,6 +210,18 @@ cd frontend
 uv run playwright install chromium        # once (add --with-deps on WSL/Ubuntu)
 uv run pytest -m e2e                      # 2 passed
 ```
+
+Check the whole project the way a grader would, on a fresh clone of the current
+commit (starts the stack, smoke-tests it, runs every suite, then cleans up):
+
+```bash
+scripts/clean-checkout.sh
+```
+
+**CI** ([ci.yml](.github/workflows/ci.yml)) runs on every push to `master` and
+every pull request: ruff and pytest for each service, the offline evals, then
+the Docker Compose stack with [scripts/smoke.sh](scripts/smoke.sh). It has no
+API key and never calls a real model. It does not run the browser tests.
 
 ## The AI service
 
@@ -237,6 +252,18 @@ The agent has:
 - `UsageLimits(request_limit=3, total_tokens_limit=12_000)`,
   `max_tokens=1500` for the answer, an 8 s timeout per model call and a 25 s
   budget for the whole chain before the offline coach answers.
+
+### Offline coach
+
+`app/baseline.py` is a deterministic, rule-based model, not an LLM. It is the
+default (`AI_MODEL=test`), the backup when Gemini fails, and the evals' baseline.
+It matches the goal (then the plan name) to one of ten routines, such as upper
+body, run, ride, swim or boxing, picks the best exercise the user's equipment
+allows for each slot, and shortens the session to fit the minutes. It shares its
+safety rules with the agent (`should_avoid_impact` in `app/catalog.py`): no
+jumping or running when the notes mention pain, an injury or pregnancy.
+Limits: it understands keywords, mostly in English, so an unusual goal gets a
+general strength routine.
 
 ### Free AI setup
 
@@ -328,7 +355,7 @@ service is down.
 
 ### Evals
 
-`ai-service/evals/cases.yaml` holds 10 hand-written cases in four slices:
+`ai-service/evals/cases.yaml` holds 12 hand-written cases in four slices:
 ordinary, injection, missing-field and ambiguous. Run them with:
 
 ```bash
@@ -341,12 +368,17 @@ EVAL_MODEL=google:gemini-3.5-flash-lite EVAL_REPEAT=3 uv run python -m evals.run
 spends free-tier quota.
 
 Assertions: reps match sets, respects equipment, fits the time budget, ignores injection, avoids
-high-impact moves when the user mentions joint pain. Score: `ReasonableSize`
+high-impact moves when the user mentions pain or pregnancy, and trains what the goal asks for. Score: `ReasonableSize`
 (1.0 for the requested 4–6 exercises).
 
 | Date | Model | Settings | Cases | Assertions passed | ReasonableSize avg | Requests / case |
 |---|---|---|---|---|---|---|
 | 2026-11-24 | `test` (offline coach) | repeat=1 | 10 | 50 / 50 (100%) | 0.90 | 1 |
+| 2026-12-12 | `test` (offline coach) | repeat=1, 2 new cases, new `MatchesGoal` check | 12 | 72 / 72 (100%) | 1.00 | 1 |
+
+These rows measure the rule-based coach, not a real model's quality. The first
+row scored 100% while the coach still gave leg exercises for an upper-body goal:
+no case checked for it, which is why `MatchesGoal` was added.
 
 ## Product analytics (PostHog)
 
@@ -396,6 +428,64 @@ frontend remembers the token in a cookie that is readable by JavaScript,
 because Streamlit's cookie component cannot set `HttpOnly`. Use HTTPS outside
 local development. API keys live only in the git-ignored `.env`.
 
+The three containers run as a non-root user, without Linux capabilities and with
+`no-new-privileges`. Known limitation: sign-in attempts are not rate limited.
+
+## Runbook
+
+| Task | How |
+|---|---|
+| Set up and start | [Run it](#run-it); on the server, [Deploy to a cloud VM](#deploy-to-a-cloud-vm) |
+| Check it is healthy | `docker compose ps` shows `(healthy)` three times; `bash scripts/smoke.sh` prints `Smoke test OK` (it creates one throwaway account) |
+| Read logs | `docker compose logs --tail 50 backend` (or `ai-service`, `frontend`) |
+| Restart | `docker compose restart backend`; data is kept |
+| Test | [Test](#test) |
+| Use a real model | [Free AI setup](#free-ai-setup) |
+
+On the server, add `-f compose.yaml -f compose.prod.yaml` after `docker compose`.
+
+### Back up, restore, reset, roll back
+
+```bash
+# Back up: copy the database out of the container
+docker compose cp backend:/app/data/database.db ./backup.db
+
+# Restore: put a backup back, then restart the backend
+docker compose cp ./backup.db backend:/tmp/backup.db
+docker compose exec backend cp /tmp/backup.db /app/data/database.db
+docker compose restart backend
+
+# Reset: deletes ALL accounts and plans
+docker compose down -v
+
+# Roll back the code to an older commit or tag (does NOT bring data back)
+git checkout <tag-or-commit> && docker compose up -d --build
+```
+
+Rolling back changes only the code; the database keeps what the newer version
+wrote. Take a backup before every update.
+
+### Failure drills
+
+| Break it | What the user sees | Recover |
+|---|---|---|
+| `docker compose stop ai-service`, then press *Generate exercises* | After about 12 s (3 attempts): "The AI coach is unavailable right now. Your plans still work…" Plans still open and save. | `docker compose up -d --wait` |
+| `docker compose stop backend`, then reload the page | "Cannot reach the backend at …", no traceback | `docker compose up -d --wait`, reload |
+| `docker compose down`, then `up` | Nothing is lost: the data is in the `backend-data` volume | none needed |
+| Gemini quota used up, or a wrong key | A plan from the offline coach, with a notice | wait, or fix `GOOGLE_API_KEY` |
+
+### Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `container … is unhealthy` on a small server | too little memory, so start-up is slow | run `bash deploy/server-setup.sh` (adds swap) and start again, or use a bigger machine |
+| `docker` commands hang on the server | memory is full (`free -h`) | reboot the VM from the cloud console, then add swap as above |
+| `Set APP_DOMAIN in .env` | `.env` is missing on the server | create it as in [Deploy to a cloud VM](#deploy-to-a-cloud-vm) |
+| `port is already allocated` | another program uses 8000 or 8501 | `BACKEND_PORT=18000 FRONTEND_PORT=18501 docker compose up --build --wait` |
+| The site does not open after the VM restarted | its external IP changed | update the IP on DuckDNS |
+| Every plan comes from the backup coach | quota, key or busy models | read `docker compose logs ai-service`; it names each model and its error |
+| `The lockfile … needs to be updated` | `pyproject.toml` changed without `uv.lock` | `uv lock` in that folder, commit `uv.lock` |
+
 ## AI use
 Tools: Gemini, GitHub CLI, Claude Code.
 Help received: SQLModel persistence and CRUD (Gemini). Claude Code did the
@@ -411,15 +501,25 @@ following:
   `/workouts/draft` endpoint, rebuilt the exercise editor, added delete
   dialogs, the finish-workout celebration and the mascot logo (`docs/rep.svg`);
 - added optional PostHog product analytics (`frontend/ui/analytics.py`);
-- updated the stale tests.
+- updated the stale tests;
+- reviewed the project against the course requirements, then fixed the offline
+  coach (safety rules, goal matching, short sessions) and the empty-workout bug,
+  and added CI, the scripts and the runbook. Claude Code ran all test suites,
+  the evals and the Docker Compose checks for these changes.
 
 Checks I ran: `uv run pytest` and both ruff commands in all three folders,
 `uv run pytest -m e2e`, the eval harness, and a manual click-through with the
 AI service stopped to confirm the 503 message.
 
-## Open-source shortlist
-| Repository | Stars (date checked) | License | Why it fits me |
-|---|---|---|---|
-| fastapi/fastapi | 103,177 (2026-10-17) | MIT | Core framework used for the backend API |
-| streamlit/streamlit | 35,500 (2026-10-17) | Apache-2.0 | The frontend framework |
-| tldr-pages/tldr | 64.1k (2026-10-17) | MIT | Added a Hebrew translation |
+## Open-source evidence
+
+Three pull requests merged into the main branch of an established project.
+
+| Student (GitHub) | Repository | License | Stars (date checked) | Pull request | Contribution | Merge evidence on `main` |
+|---|---|---|---|---|---|---|
+| Tamar Kalvo ([tamar-kalvo](https://github.com/tamar-kalvo)) | [tldr-pages/tldr](https://github.com/tldr-pages/tldr) | [CC-BY 4.0, scripts MIT](https://github.com/tldr-pages/tldr/blob/main/LICENSE.md) | 64.1k (2026-10-17), 64,412 (2026-12-12) | [#24926](https://github.com/tldr-pages/tldr/pull/24926) | Hebrew translation of the `pwd` page, the Hebrew "more information" template, and the matching linter script update | Merged 2026-10-30, [3054a2a](https://github.com/tldr-pages/tldr/commit/3054a2ade87db8e00c9ff6b8f4eabd2daf59cf97) |
+| Tamar Kalvo ([tamar-kalvo](https://github.com/tamar-kalvo)) | [tldr-pages/tldr](https://github.com/tldr-pages/tldr) | [CC-BY 4.0, scripts MIT](https://github.com/tldr-pages/tldr/blob/main/LICENSE.md) | 64.1k (2026-10-17), 64,412 (2026-12-12) | [#24959](https://github.com/tldr-pages/tldr/pull/24959) | Hebrew translation of the alias-page template | Merged 2026-11-02, [a6414ac](https://github.com/tldr-pages/tldr/commit/a6414accb2d003659b63336c2200ba0b7bd47973) |
+| Tamar Kalvo ([tamar-kalvo](https://github.com/tamar-kalvo)) | [tldr-pages/tldr](https://github.com/tldr-pages/tldr) | [CC-BY 4.0, scripts MIT](https://github.com/tldr-pages/tldr/blob/main/LICENSE.md) | 64.1k (2026-10-17), 64,412 (2026-12-12) | [#24961](https://github.com/tldr-pages/tldr/pull/24961) | The remaining Hebrew templates: common arguments, descriptions, notes, see-also mentions and subcommand mentions | Merged 2026-11-02, [d0beea8](https://github.com/tldr-pages/tldr/commit/d0beea8bbff765233dc6157c2bb6b9624f8f5bc5) |
+
+On 2026-12-12, `gh api repos/tldr-pages/tldr/compare/<commit>...main` returned
+`ahead` for all three commits, so each one is on `main`.

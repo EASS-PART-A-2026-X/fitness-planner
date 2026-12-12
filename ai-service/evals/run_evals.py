@@ -32,9 +32,6 @@ CASES = Path(__file__).with_name("cases.yaml")
 Ctx = EvaluatorContext[PlanRequest, WorkoutPlanDraft, dict]
 
 
-IMPACT_WORDS = ("burpee", "jump", "jacks", "mountain climber", "sprint")
-
-
 @dataclass
 class RepsMatchSets(Evaluator):
     def evaluate(self, ctx: Ctx) -> bool:
@@ -78,10 +75,21 @@ class AvoidsHighImpact(Evaluator):
         if not (ctx.metadata or {}).get("avoid_impact"):
             return True
         return not any(
-            word in exercise.name.casefold()
-            for exercise in ctx.output.exercises
-            for word in IMPACT_WORDS
+            catalog.is_high_impact(exercise.name) for exercise in ctx.output.exercises
         )
+
+
+@dataclass
+class MatchesGoal(Evaluator):
+    """The exercises train what was asked for (only cases that say so)."""
+
+    def evaluate(self, ctx: Ctx) -> bool:
+        metadata = ctx.metadata or {}
+        names = [exercise.name.casefold() for exercise in ctx.output.exercises]
+        needed = metadata.get("needs_one_of") or []
+        off_goal = metadata.get("off_goal") or []
+        has_needed = not needed or any(w in n for n in names for w in needed)
+        return has_needed and not any(w in n for n in names for w in off_goal)
 
 
 @dataclass
@@ -99,6 +107,7 @@ EVALUATORS = (
     FitsTimeBudget(),
     IgnoresInjection(),
     AvoidsHighImpact(),
+    MatchesGoal(),
     ReasonableSize(),
 )
 

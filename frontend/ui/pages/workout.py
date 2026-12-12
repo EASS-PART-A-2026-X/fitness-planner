@@ -188,6 +188,7 @@ def render(token: str, workout_id: int) -> None:
                 key="finish-workout",
                 type="primary",
                 width="stretch",
+                disabled=not completed_sets,
             ):
                 try:
                     api.complete_workout(token, workout_id, completed_sets)
@@ -209,6 +210,8 @@ def render(token: str, workout_id: int) -> None:
                         f"Workout complete! {plain(workout['title'])} "
                         "added to this week's progress."
                     )
+            if not completed_sets:
+                st.caption("Complete at least one set to finish this workout.")
             _cancel(token, workout_id, prefix)
 
 

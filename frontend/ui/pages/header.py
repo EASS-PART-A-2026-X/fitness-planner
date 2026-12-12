@@ -26,7 +26,7 @@ def render() -> None:
     username = st.session_state["username"]
     with st.container(key="fp-topbar"):
         brand_col, *nav_cols, user_col, logout_col = st.columns(
-            [1.6, 1, 1, 0.8, 0.85, 0.95, 1.4, 0.8], vertical_alignment="center"
+            [1.6, 1, 0.8, 0.95, 0.9, 0.95, 1.35, 0.85], vertical_alignment="center"
         )
         with brand_col:
             brand(active, visit["previous"])

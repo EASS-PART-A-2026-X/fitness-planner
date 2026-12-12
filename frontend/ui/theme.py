@@ -148,6 +148,10 @@ p, li, label, [data-testid="stCaptionContainer"] { color: var(--muted); }
 .st-key-fp-danger .stButton > button[kind="primary"]:hover {
   background: linear-gradient(135deg, #FB7185, #F43F5E); color: #fff;
 }
+.stButton > button:disabled, .stButton > button:disabled:hover {
+  background: rgba(255, 255, 255, .06) !important; border-color: var(--line-strong);
+  color: var(--muted); box-shadow: none; transform: none; opacity: .65; cursor: not-allowed;
+}
 
 /* ---------- Back links + plan header ---------- */
 [class*="st-key-fp-back-"] { margin: -.75rem 0 -.35rem; }
@@ -298,7 +302,7 @@ p, li, label, [data-testid="stCaptionContainer"] { color: var(--muted); }
   box-shadow: var(--highlight), 0 16px 40px -16px rgba(0, 0, 0, .7);
 }
 .st-key-fp-topbar .stButton > button {
-  min-height: 2.35rem; padding: 0 .9rem; border-color: transparent; background: transparent;
+  min-height: 2.35rem; padding: 0 .5rem; border-color: transparent; background: transparent;
   color: var(--muted); font-weight: 500; box-shadow: none;
 }
 .st-key-fp-topbar .stButton > button:hover {

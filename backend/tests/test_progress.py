@@ -210,6 +210,18 @@ def test_completed_sets_save_actual_reps_and_are_recorded_in_history(
     ]
 
 
+def test_finishing_without_any_sets_does_not_count(authenticated_client):
+    workout_id = authenticated_client.post("/workouts", json=WORKOUT).json()["id"]
+
+    response = authenticated_client.post(
+        f"/workouts/{workout_id}/complete", json={"completed_sets": []}
+    )
+
+    assert response.status_code == 422
+    progress = authenticated_client.get(f"/workouts/{workout_id}/progress").json()
+    assert progress["completed_this_week"] == 0
+
+
 def test_workout_history_summarizes_weekly_completions(authenticated_client, session):
     workout = authenticated_client.post("/workouts", json=WORKOUT).json()
     current_week = current_week_start()

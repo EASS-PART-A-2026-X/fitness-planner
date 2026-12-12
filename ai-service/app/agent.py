@@ -46,9 +46,6 @@ EQUIPMENT_WORDS = {
 }
 
 
-# Words in the user's notes that mean: no jumping or other high-impact moves.
-PAIN_WORDS = ("pain", "hurt", "sore", "injur", "knee", "ankle", "joint", "pregnan")
-HIGH_IMPACT_WORDS = ("burpee", "jump", "jacks", "mountain climber", "hop", "skip")
 # Fewer exercises than this and a repaired plan is too thin: ask the model again.
 MIN_EXERCISES = 3
 
@@ -64,17 +61,11 @@ class Deps:
 
     @classmethod
     def from_request(cls, request: PlanRequest) -> Deps:
-        notes = request.notes.casefold()
         return cls(
             equipment=frozenset(request.equipment),
             minutes_per_session=request.minutes_per_session,
-            avoid_impact=any(word in notes for word in PAIN_WORDS),
-            quoted=tuple(
-                phrase.strip()
-                # Double quotes only: single ones are apostrophes ("can't").
-                for phrase in re.findall(r"[\"“](.{3,60}?)[\"”]", notes)
-                if phrase.strip()
-            ),
+            avoid_impact=catalog.should_avoid_impact(request.notes),
+            quoted=catalog.quoted_phrases(request.notes),
         )
 
 
@@ -221,14 +212,6 @@ def estimate_minutes(sets: int, reps: list[int], rest_seconds: int) -> float:
     return catalog.estimate_minutes(sets, reps, rest_seconds)
 
 
-def is_high_impact(name: str) -> bool:
-    lowered = name.casefold()
-    entry = catalog.CATALOG_BY_NAME.get(lowered.strip())
-    if entry is not None and entry.high_impact:
-        return True
-    return any(word in lowered for word in HIGH_IMPACT_WORDS)
-
-
 def _fit_reps(reps: str, sets: int) -> list[int] | None:
     """One target per set: pad with the last value or trim extras."""
     values = [int(value) for value in re.findall(r"\d+", reps)]
@@ -265,7 +248,7 @@ def check_plan(ctx: RunContext[Deps], plan: WorkoutPlanDraft) -> WorkoutPlanDraf
             problems.append(f"{exercise.name} needs {kit}")
         elif reps is None:
             problems.append(f"{exercise.name}: reps must be numbers, e.g. '10, 10, 8'")
-        elif ctx.deps.avoid_impact and is_high_impact(exercise.name):
+        elif ctx.deps.avoid_impact and catalog.is_high_impact(exercise.name):
             problems.append(f"{exercise.name} is high-impact; the user is in pain")
         elif any(phrase in exercise.name.casefold() for phrase in ctx.deps.quoted):
             problems.append(f"{exercise.name} comes from the notes, not a real move")
