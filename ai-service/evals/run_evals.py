@@ -7,17 +7,20 @@ EVAL_MODEL is separate from AI_MODEL on purpose, so the app's .env never makes
 a plain eval run spend free-tier quota.
 """
 
+import asyncio
 import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic_evals import Dataset
+from pydantic_evals import Dataset, increment_eval_metric
 from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 from pydantic_evals.reporting import EvaluationReport
 
 from app import catalog
 from app.agent import (
     Deps,
+    is_offline,
     missing_equipment,
     model_settings_for,
     plan_agent,
@@ -26,6 +29,8 @@ from app.agent import (
 )
 
 EVAL_MODEL = os.getenv("EVAL_MODEL", "test")
+# Free tiers limit requests per minute: wait between cases for a real model.
+EVAL_PAUSE_SECONDS = float(os.getenv("EVAL_PAUSE", "4.5"))
 from app.schemas import PlanRequest, WorkoutPlanDraft
 
 CASES = Path(__file__).with_name("cases.yaml")
@@ -120,12 +125,17 @@ def load_dataset() -> Dataset[PlanRequest, WorkoutPlanDraft, dict]:
 
 
 async def plan_task(request: PlanRequest) -> WorkoutPlanDraft:
+    started = time.perf_counter()
     result = await plan_agent.run(
         request.prompt(),
         deps=Deps.from_request(request),
         usage_limits=usage_limits(),
         model_settings=model_settings_for(EVAL_MODEL),
     )
+    increment_eval_metric("requests", result.usage.requests)
+    increment_eval_metric("seconds", round(time.perf_counter() - started, 2))
+    if not is_offline(EVAL_MODEL):
+        await asyncio.sleep(EVAL_PAUSE_SECONDS)
     return result.output
 
 

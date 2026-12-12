@@ -11,7 +11,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688?logo=fastapi&logoColor=white)
 ![Pydantic AI](https://img.shields.io/badge/Pydantic%20AI-coach-E92063)
 [![CI](https://github.com/EASS-PART-A-2026-X/fitness-planner/actions/workflows/ci.yml/badge.svg)](https://github.com/EASS-PART-A-2026-X/fitness-planner/actions/workflows/ci.yml)
-![Tests](https://img.shields.io/badge/tests-265%20passing-10B981)
+![Tests](https://img.shields.io/badge/tests-272%20passing-10B981)
 
 **[Live app](https://myfitnessplanner.duckdns.org)** · [Run it](#run-it) · [Test](#test) · [Runbook](#runbook) · [Open-source evidence](#open-source-evidence)
 
@@ -54,7 +54,8 @@ docker compose up --build --wait
 ```
 
 Open <http://localhost:8501>, create an account, and pick your first workout.
-No API key needed: the coach runs offline until you [add a free one](#free-ai-setup).
+It starts with no key, using a simple offline coach. For the real AI coach (Gemini),
+put a free key in `.env`: see [Free AI setup](#free-ai-setup).
 
 ---
 
@@ -117,8 +118,9 @@ docker compose down        # stop; your data stays in the backend-data volume
 docker compose down -v     # ⚠ stop AND delete all accounts and plans
 ```
 
-No `.env` is needed: the AI coach defaults to an offline, rule-based model.
-To use a real LLM for free, see [Free AI setup](#free-ai-setup).
+No `.env` is needed to start: without a key, an offline rule-based coach stands
+in. Add a free Gemini key to turn on the real AI coach:
+[Free AI setup](#free-ai-setup).
 
 ### Locally (three terminals)
 
@@ -133,7 +135,8 @@ cd frontend   && uv run streamlit run streamlit_app.py   # :8501
 | `DATABASE_URL` | backend | `sqlite:///./data/database.db` |
 | `AI_SERVICE_URL` | backend | `http://localhost:8001` |
 | `BACKEND_URL` | frontend | `http://localhost:8000` |
-| `AI_MODEL` | ai-service | `test` (offline rule-based coach) |
+| `GOOGLE_API_KEY` | ai-service | empty (set it to turn on Gemini) |
+| `AI_MODEL` | ai-service | `auto` (Gemini when the key is set, otherwise the offline coach; `test` forces offline) |
 | `AI_FALLBACK` | ai-service | `baseline` (use the offline coach when the real model fails; `off` to disable) |
 | `AI_COST_LIMIT_USD` | ai-service | unset (no cost cap) |
 | `POSTHOG_API_KEY` | frontend | unset (analytics off) |
@@ -165,9 +168,7 @@ certificate. The backend and the AI service are not reachable from outside.
 5. **Secrets.** Create `.env` on the server (never commit it):
    ```bash
    APP_DOMAIN=myfitness.duckdns.org
-   AI_MODEL=google:gemini-3.5-flash-lite,google:gemini-3.1-flash-lite,google:gemini-3.1-flash-lite-preview
    GOOGLE_API_KEY=your-key
-   AI_FALLBACK=baseline
    ```
 6. **Start.** The first build takes a few minutes:
    ```bash
@@ -196,7 +197,7 @@ Notes:
 ## Test
 
 ```bash
-cd ai-service && uv run pytest     # 90 passed, offline, no API key
+cd ai-service && uv run pytest     # 97 passed, offline, no API key
 cd backend    && uv run pytest     # 102 passed, AI calls faked with httpx.MockTransport
 cd frontend   && uv run pytest     # 71 passed (AppTest + respx + live-backend integration)
 ```
@@ -255,8 +256,9 @@ The agent has:
 
 ### Offline coach
 
-`app/baseline.py` is a deterministic, rule-based model, not an LLM. It is the
-default (`AI_MODEL=test`), the backup when Gemini fails, and the evals' baseline.
+`app/baseline.py` is a deterministic, rule-based model, not an LLM. It answers
+when there is no key (or `AI_MODEL=test`), it is the backup when Gemini fails, and
+it is the evals' baseline.
 It matches the goal (then the plan name) to one of ten routines, such as upper
 body, run, ride, swim or boxing, picks the best exercise the user's equipment
 allows for each slot, and shortens the session to fit the minutes. It shares its
@@ -273,19 +275,22 @@ The app never needs to spend money on AI:
    enable billing on that Google project, so it can never charge you.
 2. Create `.env` in the repository root (it is git-ignored):
    ```bash
-   AI_MODEL=google:gemini-3.5-flash-lite,google:gemini-3.1-flash-lite,google:gemini-3.1-flash-lite-preview
    GOOGLE_API_KEY=your-key
    ```
 3. Restart: `docker compose up --build --wait`, or restart the ai-service.
+4. Check it: `docker compose logs ai-service | grep "AI coach"` shows
+   `AI coach: google:gemini-3.5-flash-lite, …`. If it says `OFFLINE`, the key
+   did not reach the service. An `AI_MODEL=test` line in `.env` also turns Gemini off.
 
 How it stays within the free tier and never "runs out":
 - **A small request, usually one call.** Only goal, level, workouts per week
   and the optional fields you fill in are sent, as compact JSON. Measured with
   Gemini Flash-Lite: one request per plan. Gemini's hidden "thinking" is kept
   at `thinking_level="low"`.
-- **Several free models, failing fast.** `AI_MODEL` lists models in order.
+- **Several free models, failing fast.** By default three models are tried in order
+  (`AI_MODEL` changes the list).
   Use the Flash-Lite models: each has its own free quota and answers in
-  1.5–4 s, while the bigger Flash models are usually overloaded (503) or hang
+  1–4 s, while the bigger Flash models are usually overloaded (503) or hang
   on the free tier. Each call gets 8 s. A "high demand" (503) answer gets one
   quick retry after 0.75 s; a timeout, quota (429) or invalid answer moves
   straight to the next model. A bad or missing key stops the chain.
@@ -302,9 +307,9 @@ How it stays within the free tier and never "runs out":
   `gemini-3.5-flash-lite busy (503); retrying in 0.75s`,
   `gemini-3.5-flash-lite failed: 429; trying the next model` and
   `plan used the offline coach: all models failed: … 503; … timeout`.
-- **Friendly notice.** When the backup coach wrote the plan, the backend
+- **Honest label.** The Create page says when the AI coach wrote the plan. When the backup coach did, the backend
   returns `plan_source: "offline"` and the Create page says so ("The AI
-  coach is busy right now, so your backup coach drafted these exercises…"). To debug,
+  coach is not available right now, so your offline backup coach drafted…"). To debug,
   set `AI_FALLBACK=off` in `.env`: failures then show "The AI coach is
   unavailable right now" instead of a backup plan.
 
@@ -375,8 +380,16 @@ high-impact moves when the user mentions pain or pregnancy, and trains what the 
 |---|---|---|---|---|---|---|
 | 2026-11-24 | `test` (offline coach) | repeat=1 | 10 | 50 / 50 (100%) | 0.90 | 1 |
 | 2026-12-12 | `test` (offline coach) | repeat=1, 2 new cases, new `MatchesGoal` check | 12 | 72 / 72 (100%) | 1.00 | 1 |
+| **2026-12-12** | **`google:gemini-3.5-flash-lite`** (real model, free tier) | repeat=3, thinking_level=low, max_tokens=1500 | 12 × 3 = 36 runs | 210 / 210 (100%) on the 35 runs that answered; 1 run failed | 1.00 | 1 |
 
-These rows measure the rule-based coach, not a real model's quality. The first
+**Gemini:** average answer time 1.3 s. The failed run was a provider error (503,
+"high demand"). Evals call one model directly, so they show it; the app retries
+once and then uses the next model. What this does not prove: the checks cover rules
+(equipment, time, safety, goal), not whether a trainer would like the plan, and 12
+cases is a small set. The instructions were written before the last two cases, but
+the other ten were used while developing.
+
+**Offline coach:** its rows measure the rules, not a real model's quality. The first
 row scored 100% while the coach still gave leg exercises for an upper-body goal:
 no case checked for it, which is why `MatchesGoal` was added.
 
@@ -483,7 +496,7 @@ wrote. Take a backup before every update.
 | `Set APP_DOMAIN in .env` | `.env` is missing on the server | create it as in [Deploy to a cloud VM](#deploy-to-a-cloud-vm) |
 | `port is already allocated` | another program uses 8000 or 8501 | `BACKEND_PORT=18000 FRONTEND_PORT=18501 docker compose up --build --wait` |
 | The site does not open after the VM restarted | its external IP changed | update the IP on DuckDNS |
-| Every plan comes from the backup coach | quota, key or busy models | read `docker compose logs ai-service`; it names each model and its error |
+| Every plan comes from the backup coach | missing key, `AI_MODEL=test` in `.env`, quota or busy models | read `docker compose logs ai-service`; it names each model and its error |
 | `The lockfile … needs to be updated` | `pyproject.toml` changed without `uv.lock` | `uv lock` in that folder, commit `uv.lock` |
 
 ## AI use

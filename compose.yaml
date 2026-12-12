@@ -11,7 +11,8 @@ services:
       - path: .env
         required: false
     environment:
-      AI_MODEL: ${AI_MODEL:-test}
+      # auto = Gemini when GOOGLE_API_KEY is set in .env, else the offline coach.
+      AI_MODEL: ${AI_MODEL:-auto}
       AI_FALLBACK: ${AI_FALLBACK:-baseline}
       PYDANTIC_AI_NO_BANNER: "1"
     healthcheck:

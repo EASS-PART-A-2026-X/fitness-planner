@@ -377,6 +377,34 @@ def test_gemini_thinking_tokens_are_kept_low():
     assert "google_thinking_config" not in settings_for("google:gemma-4-31b-it")
 
 
+@pytest.mark.parametrize(
+    ("setting", "key", "expected"),
+    [
+        (None, None, "test"),
+        (None, "a-key", agent_module.GEMINI_MODELS),
+        ("auto", "a-key", agent_module.GEMINI_MODELS),
+        ("auto", "", "test"),
+        ("test", "a-key", "test"),
+        ("openai:some-model", None, "openai:some-model"),
+    ],
+)
+def test_a_google_key_is_enough_to_use_gemini(monkeypatch, setting, key, expected):
+    for name, value in (("AI_MODEL", setting), ("GOOGLE_API_KEY", key)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+    assert agent_module.configured_model() == expected
+
+
+def test_plans_without_a_real_model_are_marked_offline(client, plan_request):
+    response = client.post("/plan", json=plan_request)
+
+    assert response.status_code == 200
+    assert response.headers["X-Plan-Source"] == "offline"
+
+
 # --- Offline coach ------------------------------------------------------------
 
 

@@ -1,7 +1,7 @@
 """A deterministic, rule-based coach wrapped as a Pydantic AI ``FunctionModel``.
 
-It is the default model (``AI_MODEL=test``), the fallback when a real model is
-unavailable, and the baseline the evals compare models with. It picks a routine
+It is used when there is no API key (``AI_MODEL=test``), as the fallback when a
+real model is unavailable, and the baseline the evals compare models with. It picks a routine
 for the goal (upper body, run, swim, ...) and fills it slot by slot, choosing the
 best exercise the user's equipment allows, and progresses from the last workout.
 As a fallback its plan is not checked by the agent's output validator, so it uses

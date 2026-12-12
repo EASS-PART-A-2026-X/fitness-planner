@@ -34,6 +34,11 @@ if not logger.handlers:  # show INFO lines ("plan ok: …") next to uvicorn's lo
     logger.addHandler(_handler)
     logger.setLevel(logging.INFO)
     logger.propagate = False
+# Say at start-up who will write the plans, so a missing key is easy to spot.
+if is_offline(MODEL_NAME):
+    logger.warning("AI coach: OFFLINE rules only (set GOOGLE_API_KEY to use Gemini)")
+else:
+    logger.info("AI coach: %s", ", ".join(model_names(MODEL_NAME)))
 # The whole chain gets 25 s; the offline coach then answers in milliseconds.
 # The backend waits up to 30 s per attempt.
 RUN_TIMEOUT_SECONDS = 25
@@ -221,5 +226,5 @@ async def create_plan(body: PlanRequest, response: Response) -> WorkoutPlanDraft
         usage.tool_calls,
         usage.total_tokens,
     )
-    response.headers["X-Plan-Source"] = "ai"
+    response.headers["X-Plan-Source"] = "offline" if is_offline(MODEL_NAME) else "ai"
     return result.output

@@ -103,7 +103,7 @@ def ai_refresh(token: str, workout_id: int) -> None:
             notify(
                 f"Updated {plain(updated['title'])} with new exercises"
                 + (
-                    " from the backup coach (the AI coach is busy right now)."
+                    " from the offline backup coach (the AI coach is not available right now)."
                     if backup
                     else "."
                 )

@@ -274,7 +274,11 @@ EQUIPMENT_LABELS = {
     "pool": "Pool",
 }
 BACKUP_NOTICE = (
-    "The AI coach is busy right now, so your backup coach drafted these exercises "
-    "from your goal, schedule, time and notes. Try again in a minute for an "
-    "AI-written version."
+    "The AI coach is not available right now, so your offline backup coach drafted "
+    "these exercises from your goal, schedule, time and notes. Try again in a minute "
+    "for an AI-written version."
+)
+AI_NOTICE = (
+    "✦ Written by the AI coach for your goal, level, time and notes. "
+    "Check it and change anything you like."
 )

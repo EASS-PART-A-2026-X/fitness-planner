@@ -32,7 +32,23 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 
 OFFLINE_MODELS = {"", "test", "baseline"}
 PER_MODEL_TIMEOUT_SECONDS = 8
-MODEL_NAME = os.getenv("AI_MODEL", "test")
+# Free Gemini models, tried in order; each has its own free quota.
+GEMINI_MODELS = (
+    "google:gemini-3.5-flash-lite,"
+    "google:gemini-3.1-flash-lite,"
+    "google:gemini-3.1-flash-lite-preview"
+)
+
+
+def configured_model() -> str:
+    """AI_MODEL, or with "auto" (the default) Gemini as soon as there is a key."""
+    name = os.getenv("AI_MODEL", "").strip()
+    if name not in {"", "auto"}:
+        return name
+    return GEMINI_MODELS if os.getenv("GOOGLE_API_KEY", "").strip() else "test"
+
+
+MODEL_NAME = configured_model()
 
 # Words in an exercise name that give away the equipment it needs.
 EQUIPMENT_WORDS = {
@@ -124,7 +140,7 @@ def model_names(name: str) -> list[str]:
 
 
 def resolve_model(name: str) -> Model | str:
-    """`test` (the default) is the offline rule-based coach.
+    """`test` is the offline rule-based coach.
 
     A comma-separated list (e.g. several free Gemini models) is tried in order:
     when one is overloaded (503) or out of quota (429), the next one answers.

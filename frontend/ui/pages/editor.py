@@ -5,6 +5,7 @@ import streamlit as st
 import fitness_planner_api as api
 from ui import analytics
 from ui.catalog import (
+    AI_NOTICE,
     BACKUP_NOTICE,
     CUSTOM_ART,
     DEFAULT_MINUTES,
@@ -229,8 +230,11 @@ def render_create(token: str) -> None:
         goal_hint=kind.goal_hint if kind else "e.g. Get better at it",
     )
     ai_fill(token, prefix, details)
-    if st.session_state.get(f"{prefix}-plan-source") == "offline":
+    source = st.session_state.get(f"{prefix}-plan-source")
+    if source == "offline":
         st.info(BACKUP_NOTICE, icon="💡")
+    elif source == "ai":
+        st.caption(AI_NOTICE)
     coach_note(st.session_state.get(f"{prefix}-coach-notes", ""))
     exercises = exercise_editor(prefix, starters=kind.starters if kind else ())
 
