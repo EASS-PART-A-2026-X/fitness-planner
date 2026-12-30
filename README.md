@@ -15,6 +15,8 @@
 
 **[Live app](https://myfitnessplanner.duckdns.org)** · [Run it](#run-it) · [Test](#test) · [Runbook](#runbook) · [Open-source evidence](#open-source-evidence)
 
+**[▶ Demo video (v1.0.0)](https://drive.google.com/file/d/1OKLxRkY4GE38nyslVPWd1V28XtmuMEtp/view?usp=sharing)**
+
 </div>
 
 ---
